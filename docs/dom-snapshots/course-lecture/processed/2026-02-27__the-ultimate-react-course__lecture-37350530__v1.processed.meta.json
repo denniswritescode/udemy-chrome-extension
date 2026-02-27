@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "snapshotType": "course-lecture-processed",
+  "basename": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1",
+  "derivedFrom": {
+    "rawHtml": "../raw/2026-02-27__the-ultimate-react-course__lecture-37350530__v1.html",
+    "rawMeta": "../raw/2026-02-27__the-ultimate-react-course__lecture-37350530__v1.meta.json"
+  },
+  "generatedAt": "2026-02-27T22:34:54.922866Z",
+  "content": {
+    "isFullPageDump": false,
+    "isDigest": true,
+    "isFixture": true,
+    "redacted": true,
+    "redactionNotes": "Removed inline runtime payloads and user-identifying data; retained structural DOM anchors and semantic attributes."
+  },
+  "artifacts": {
+    "fixtureHtml": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1.fixture.html",
+    "digestMarkdown": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1.digest.md"
+  },
+  "notes": [
+    "Built for AI collaboration and selector ideation.",
+    "Not intended to be a browser-perfect replay of the full page."
+  ]
+}
