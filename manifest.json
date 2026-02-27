@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Udemy Focus Enhancer",
+  "version": "1.01",
+  "description": "Reorganizes the Udemy course header to prioritize the current video and section titles.",
+  "content_scripts": [
+    {
+      "matches": ["*://*.udemy.com/course/*/learn/lecture/*"],
+      "js": ["content.js"]
+    }
+  ]
+}
