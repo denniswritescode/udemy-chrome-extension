@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "snapshotType": "course-lecture",
+  "basename": "YYYY-MM-DD__course-slug__lecture-slug__vN",
+  "capturedAt": "2026-02-27T00:00:00Z",
+  "source": {
+    "host": "udemy.com",
+    "path": "/course/.../learn/lecture/...",
+    "queryIncluded": false,
+    "hashIncluded": false
+  },
+  "environment": {
+    "runtime": "chrome-extension-or-userscript",
+    "loginState": "authenticated",
+    "spaRoute": true
+  },
+  "content": {
+    "isFullPageDump": true,
+    "redacted": false,
+    "redactionNotes": ""
+  },
+  "notes": [
+    "What changed in Udemy UI?",
+    "Any selectors that looked fragile?",
+    "Anything missing because of lazy rendering?"
+  ]
+}

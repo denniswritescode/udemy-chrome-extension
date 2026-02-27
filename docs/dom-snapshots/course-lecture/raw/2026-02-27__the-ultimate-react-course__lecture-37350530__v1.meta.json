@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "snapshotType": "course-lecture",
+  "basename": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1",
+  "capturedAt": "2026-02-27T17:34:54.922866-05:00",
+  "source": {
+    "host": "udemy.com",
+    "path": "/course/the-ultimate-react-course/learn/lecture/37350530",
+    "queryIncluded": false,
+    "hashIncluded": false
+  },
+  "environment": {
+    "runtime": "manual-browser-copy",
+    "loginState": "authenticated",
+    "spaRoute": true
+  },
+  "content": {
+    "isFullPageDump": true,
+    "redacted": false,
+    "redactionNotes": ""
+  },
+  "notes": [
+    "First raw ingest from clipboard.",
+    "Raw snapshot intentionally remains unredacted; sanitize in processed snapshot."
+  ]
+}
