@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "snapshotType": "course-lecture-processed",
+  "variant": "sanitized-full",
+  "basename": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1",
+  "derivedFrom": {
+    "rawHtml": "../raw/2026-02-27__the-ultimate-react-course__lecture-37350530__v1.html",
+    "rawMeta": "../raw/2026-02-27__the-ultimate-react-course__lecture-37350530__v1.meta.json"
+  },
+  "content": {
+    "isFullPageDump": false,
+    "isComprehensive": true,
+    "redacted": true,
+    "redactionStrategy": [
+      "inline-script-bodies-redacted",
+      "nonce-values-redacted",
+      "obvious-email-and-ip-values-redacted",
+      "signed-url-params-redacted"
+    ]
+  },
+  "artifacts": {
+    "sanitizedFullHtml": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1.sanitized-full.html",
+    "digestMarkdown": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1.sanitized-full.digest.md"
+  },
+  "notes": [
+    "Comprehensive collaboration baseline from a single observed state.",
+    "No assumptions added beyond what raw snapshot contains."
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "snapshotType": "course-lecture-processed",
+  "variant": "sanitized-compact",
+  "basename": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1",
+  "derivedFrom": {
+    "rawHtml": "../raw/2026-02-27__the-ultimate-react-course__lecture-37350530__v1.html",
+    "sanitizedFullHtml": "2026-02-27__the-ultimate-react-course__lecture-37350530__v1.sanitized-full.html"
+  },
+  "content": {
+    "isComprehensive": false,
+    "isRepresentative": true,
+    "redacted": true,
+    "collapsedRepetition": true
+  },
+  "notes": [
+    "Primary collaboration artifact for fast AI context sharing.",
+    "Preserves stable landmarks and current lecture context while omitting repetitive blocks."
+  ]
+}

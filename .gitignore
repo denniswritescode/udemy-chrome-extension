@@ -1,0 +1,6 @@
+.DS_Store
+**/.DS_Store
+
+# Snapshot scratch artifacts
+docs/dom-snapshots/**/*.tmp
+docs/dom-snapshots/**/*.bak
