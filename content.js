@@ -63,6 +63,17 @@
         logInfo('phase', { phase, ...(payload || {}) });
     }
 
+    function getOrderedSelectors(selectors, preferredSelector) {
+        if (!preferredSelector || !selectors.includes(preferredSelector)) {
+            return selectors;
+        }
+
+        return [
+            preferredSelector,
+            ...selectors.filter(selector => selector !== preferredSelector)
+        ];
+    }
+
     function isLecturePage() {
         return /^\/course\/[^\/]+\/learn\/lecture\//.test(window.location.pathname);
     }
@@ -152,8 +163,9 @@
         let bestScore = -1;
         let bestSelector = '';
         let candidateCount = 0;
+        const orderedVideoSelectors = getOrderedSelectors(SELECTORS.videoCandidates, lastWinningVideoSelector);
 
-        for (const selector of SELECTORS.videoCandidates) {
+        for (const selector of orderedVideoSelectors) {
             const candidates = Array.from(document.querySelectorAll(selector));
             candidateCount += candidates.length;
 
@@ -210,27 +222,24 @@
 
     function getEffectiveDurationHost(video) {
         const controlsRoot = getClosestControlsRoot(video);
+        const orderedHostSelectors = getOrderedSelectors(
+            [SELECTORS.durationText, SELECTORS.progressDisplay, SELECTORS.playbackRateButton],
+            lastWinningHostSelector
+        );
+
         if (controlsRoot) {
-            const duration = controlsRoot.querySelector(SELECTORS.durationText);
-            if (duration) return { host: duration, selector: SELECTORS.durationText };
-
-            const progressDisplay = controlsRoot.querySelector(SELECTORS.progressDisplay);
-            if (progressDisplay) return { host: progressDisplay, selector: SELECTORS.progressDisplay };
-
-            const rateButton = controlsRoot.querySelector(SELECTORS.playbackRateButton);
-            if (rateButton) return { host: rateButton, selector: SELECTORS.playbackRateButton };
+            for (const selector of orderedHostSelectors) {
+                const hostMatch = controlsRoot.querySelector(selector);
+                if (hostMatch) return { host: hostMatch, selector };
+            }
 
             return { host: controlsRoot, selector: SELECTORS.videoControlBar };
         }
 
-        const duration = document.querySelector(SELECTORS.durationText);
-        if (duration) return { host: duration, selector: SELECTORS.durationText };
-
-        const progressDisplay = document.querySelector(SELECTORS.progressDisplay);
-        if (progressDisplay) return { host: progressDisplay, selector: SELECTORS.progressDisplay };
-
-        const rateButton = document.querySelector(SELECTORS.playbackRateButton);
-        if (rateButton) return { host: rateButton, selector: SELECTORS.playbackRateButton };
+        for (const selector of orderedHostSelectors) {
+            const hostMatch = document.querySelector(selector);
+            if (hostMatch) return { host: hostMatch, selector };
+        }
 
         return { host: null, selector: null };
     }
