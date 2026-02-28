@@ -1,13 +1,25 @@
 (function() {
     'use strict';
 
+    if (window.top !== window.self) {
+        return;
+    }
+
     const SELECTORS = {
         activeVideoItem: 'li[aria-current="true"]',
         activeVideoTitle: 'span[data-purpose="item-title"]',
         courseHeaderTarget: '[class*="course-overview--course-header--"] [class*="course-lead--course-title--"]',
         durationText: '[data-purpose="duration"]',
         progressDisplay: '[data-purpose="progress-display"]',
-        viewerContent: '[data-purpose="curriculum-item-viewer-content"] video'
+        playbackRateButton: '[data-purpose="playback-rate-button"]',
+        videoControlBar: '[data-purpose="video-control-bar"], [class*="shaka-control-bar--control-bar-wrapper"], [class*="shaka-control-bar--control-bar"]',
+        videoCandidates: [
+            '[data-module-id="course-taking"] video',
+            '[data-purpose="curriculum-item-viewer-content"] video',
+            '[class*="video-player--container"] video',
+            '[class*="video-player--mock-vjs-tech"] video',
+            'video'
+        ].join(',')
     };
 
     const IDS = {
@@ -21,9 +33,13 @@
     let refreshScheduled = false;
     let lastEffectiveDurationText = '';
     let lastDiagnosticSignature = '';
+    let retryTimerId = null;
+    let retryUntilTimestamp = 0;
 
     const DEBUG = true;
     const LOG_PREFIX = '[UFE]';
+    const RETRY_WINDOW_MS = 15000;
+    const RETRY_INTERVAL_MS = 500;
 
     function logInfo(event, payload) {
         if (!DEBUG) return;
@@ -40,6 +56,16 @@
 
     function isLecturePage() {
         return /^\/course\/[^\/]+\/learn\/lecture\//.test(window.location.pathname);
+    }
+
+    function isElementVisible(element) {
+        if (!element || !element.isConnected) return false;
+
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return false;
+
+        const styles = window.getComputedStyle(element);
+        return styles.display !== 'none' && styles.visibility !== 'hidden' && styles.opacity !== '0';
     }
 
     function formatDuration(seconds) {
@@ -113,17 +139,83 @@
     }
 
     function getActiveVideoElement() {
-        return document.querySelector(SELECTORS.viewerContent) || document.querySelector('video');
+        const candidates = Array.from(document.querySelectorAll(SELECTORS.videoCandidates));
+        if (!candidates.length) {
+            return null;
+        }
+
+        let bestVideo = null;
+        let bestScore = -1;
+
+        for (const video of candidates) {
+            let score = 0;
+
+            if (video.isConnected) score += 2;
+            if (isElementVisible(video)) score += 3;
+            if (video.closest('[data-module-id="course-taking"]')) score += 3;
+            if (Number.isFinite(Number(video.duration)) && Number(video.duration) > 0) score += 2;
+            if (video.readyState > 0) score += 2;
+            if (video.currentSrc || video.src) score += 1;
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestVideo = video;
+            }
+        }
+
+        logStateOnce('video-resolver', {
+            candidateCount: candidates.length,
+            bestScore,
+            found: Boolean(bestVideo)
+        });
+
+        return bestVideo;
     }
 
-    function getEffectiveDurationHost() {
-        return document.querySelector(SELECTORS.durationText) || document.querySelector(SELECTORS.progressDisplay);
+    function getClosestControlsRoot(video) {
+        if (!video) return null;
+
+        const nearestContent = video.closest('[data-purpose="curriculum-item-viewer-content"]');
+        if (nearestContent) {
+            const withinContent = nearestContent.querySelector(SELECTORS.videoControlBar);
+            if (withinContent) return withinContent;
+        }
+
+        const nearestPlayerContainer = video.closest('[class*="video-player--container"], [class*="video-player--mock-vjs-tech"]');
+        if (nearestPlayerContainer) {
+            const withinPlayer = nearestPlayerContainer.querySelector(SELECTORS.videoControlBar);
+            if (withinPlayer) return withinPlayer;
+        }
+
+        return document.querySelector(SELECTORS.videoControlBar);
+    }
+
+    function getEffectiveDurationHost(video) {
+        const controlsRoot = getClosestControlsRoot(video);
+        if (controlsRoot) {
+            const duration = controlsRoot.querySelector(SELECTORS.durationText);
+            if (duration) return duration;
+
+            const progressDisplay = controlsRoot.querySelector(SELECTORS.progressDisplay);
+            if (progressDisplay) return progressDisplay;
+
+            const rateButton = controlsRoot.querySelector(SELECTORS.playbackRateButton);
+            if (rateButton) return rateButton;
+
+            return controlsRoot;
+        }
+
+        return document.querySelector(SELECTORS.durationText)
+            || document.querySelector(SELECTORS.progressDisplay)
+            || document.querySelector(SELECTORS.playbackRateButton);
     }
 
     function getEffectiveDurationHostType(hostElement) {
         if (!hostElement) return 'none';
         if (hostElement.matches(SELECTORS.durationText)) return 'duration';
         if (hostElement.matches(SELECTORS.progressDisplay)) return 'progress-display';
+        if (hostElement.matches(SELECTORS.playbackRateButton)) return 'playback-rate-button';
+        if (hostElement.matches(SELECTORS.videoControlBar)) return 'video-control-bar';
         return 'other';
     }
 
@@ -140,6 +232,9 @@
         if (hostElement.matches(SELECTORS.durationText)) {
             hostElement.insertAdjacentElement('afterend', element);
             logInfo('badge-created', { placement: 'after-duration' });
+        } else if (hostElement.matches(SELECTORS.playbackRateButton)) {
+            hostElement.insertAdjacentElement('afterend', element);
+            logInfo('badge-created', { placement: 'after-playback-rate-button' });
         } else {
             hostElement.appendChild(element);
             logInfo('badge-created', { placement: 'within-progress-display' });
@@ -152,7 +247,7 @@
         if (!isLecturePage()) return;
 
         const video = getActiveVideoElement();
-        const host = getEffectiveDurationHost();
+        const host = getEffectiveDurationHost(video);
         if (!video || !host) {
             logStateOnce('badge-prereq-missing', {
                 hasVideo: Boolean(video),
@@ -160,6 +255,8 @@
                 hostType: getEffectiveDurationHostType(host),
                 pathname: window.location.pathname
             });
+
+            scheduleRetry('prereq-missing');
             return;
         }
 
@@ -208,7 +305,8 @@
     function attachVideoListenersIfNeeded() {
         const video = getActiveVideoElement();
         if (!video) {
-            logStateOnce('video-not-found', { selector: SELECTORS.viewerContent });
+            logStateOnce('video-not-found', { selector: SELECTORS.videoCandidates });
+            scheduleRetry('video-not-found');
             return;
         }
 
@@ -236,11 +334,13 @@
             lastPathname = window.location.pathname;
             lastSeenVideoTitle = '';
             removeEffectiveDuration();
+            startRetryWindow();
             logInfo('route-changed', { pathname: lastPathname });
         }
 
         if (!isLecturePage()) {
             removeEffectiveDuration();
+            stopRetryTimer();
             logStateOnce('not-lecture-page', { pathname: window.location.pathname });
             return;
         }
@@ -248,6 +348,36 @@
         updateCourseHeader();
         attachVideoListenersIfNeeded();
         updateEffectiveDuration();
+    }
+
+    function startRetryWindow() {
+        retryUntilTimestamp = Date.now() + RETRY_WINDOW_MS;
+    }
+
+    function stopRetryTimer() {
+        if (!retryTimerId) return;
+        clearTimeout(retryTimerId);
+        retryTimerId = null;
+    }
+
+    function scheduleRetry(reason) {
+        if (!isLecturePage()) return;
+
+        if (retryUntilTimestamp < Date.now()) {
+            startRetryWindow();
+        }
+
+        if (Date.now() > retryUntilTimestamp) {
+            return;
+        }
+
+        if (retryTimerId) return;
+
+        retryTimerId = window.setTimeout(() => {
+            retryTimerId = null;
+            logInfo('retry-refresh', { reason });
+            refreshFeatures();
+        }, RETRY_INTERVAL_MS);
     }
 
     function scheduleRefresh() {
@@ -266,6 +396,8 @@
             readyState: document.readyState,
             isTopWindow: window.top === window.self
         });
+
+        startRetryWindow();
 
         refreshFeatures();
 
