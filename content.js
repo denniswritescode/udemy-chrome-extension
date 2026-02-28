@@ -19,7 +19,7 @@
             '[class*="video-player--container"] video',
             '[class*="video-player--mock-vjs-tech"] video',
             'video'
-        ].join(',')
+        ]
     };
 
     const IDS = {
@@ -32,9 +32,12 @@
     let observer = null;
     let refreshScheduled = false;
     let lastEffectiveDurationText = '';
-    let lastDiagnosticSignature = '';
+    let diagnosticSignatureByEvent = new Map();
     let retryTimerId = null;
     let retryUntilTimestamp = 0;
+    let lastPhase = '';
+    let lastWinningVideoSelector = '';
+    let lastWinningHostSelector = '';
 
     const DEBUG = true;
     const LOG_PREFIX = '[UFE]';
@@ -49,9 +52,15 @@
     function logStateOnce(event, payload) {
         if (!DEBUG) return;
         const signature = `${event}:${JSON.stringify(payload || {})}`;
-        if (signature === lastDiagnosticSignature) return;
-        lastDiagnosticSignature = signature;
+        if (diagnosticSignatureByEvent.get(event) === signature) return;
+        diagnosticSignatureByEvent.set(event, signature);
         console.log(`${LOG_PREFIX} ${event}`, payload || '');
+    }
+
+    function logPhase(phase, payload) {
+        if (!DEBUG || phase === lastPhase) return;
+        lastPhase = phase;
+        logInfo('phase', { phase, ...(payload || {}) });
     }
 
     function isLecturePage() {
@@ -139,35 +148,44 @@
     }
 
     function getActiveVideoElement() {
-        const candidates = Array.from(document.querySelectorAll(SELECTORS.videoCandidates));
-        if (!candidates.length) {
-            return null;
-        }
-
         let bestVideo = null;
         let bestScore = -1;
+        let bestSelector = '';
+        let candidateCount = 0;
 
-        for (const video of candidates) {
-            let score = 0;
+        for (const selector of SELECTORS.videoCandidates) {
+            const candidates = Array.from(document.querySelectorAll(selector));
+            candidateCount += candidates.length;
 
-            if (video.isConnected) score += 2;
-            if (isElementVisible(video)) score += 3;
-            if (video.closest('[data-module-id="course-taking"]')) score += 3;
-            if (Number.isFinite(Number(video.duration)) && Number(video.duration) > 0) score += 2;
-            if (video.readyState > 0) score += 2;
-            if (video.currentSrc || video.src) score += 1;
+            for (const video of candidates) {
+                let score = 0;
 
-            if (score > bestScore) {
-                bestScore = score;
-                bestVideo = video;
+                if (video.isConnected) score += 2;
+                if (isElementVisible(video)) score += 3;
+                if (video.closest('[data-module-id="course-taking"]')) score += 3;
+                if (Number.isFinite(Number(video.duration)) && Number(video.duration) > 0) score += 2;
+                if (video.readyState > 0) score += 2;
+                if (video.currentSrc || video.src) score += 1;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestVideo = video;
+                    bestSelector = selector;
+                }
             }
         }
 
         logStateOnce('video-resolver', {
-            candidateCount: candidates.length,
+            candidateCount,
             bestScore,
-            found: Boolean(bestVideo)
+            found: Boolean(bestVideo),
+            selector: bestSelector || null
         });
+
+        if (bestSelector && bestSelector !== lastWinningVideoSelector) {
+            lastWinningVideoSelector = bestSelector;
+            logInfo('video-selector-winner', { selector: bestSelector, score: bestScore });
+        }
 
         return bestVideo;
     }
@@ -194,20 +212,27 @@
         const controlsRoot = getClosestControlsRoot(video);
         if (controlsRoot) {
             const duration = controlsRoot.querySelector(SELECTORS.durationText);
-            if (duration) return duration;
+            if (duration) return { host: duration, selector: SELECTORS.durationText };
 
             const progressDisplay = controlsRoot.querySelector(SELECTORS.progressDisplay);
-            if (progressDisplay) return progressDisplay;
+            if (progressDisplay) return { host: progressDisplay, selector: SELECTORS.progressDisplay };
 
             const rateButton = controlsRoot.querySelector(SELECTORS.playbackRateButton);
-            if (rateButton) return rateButton;
+            if (rateButton) return { host: rateButton, selector: SELECTORS.playbackRateButton };
 
-            return controlsRoot;
+            return { host: controlsRoot, selector: SELECTORS.videoControlBar };
         }
 
-        return document.querySelector(SELECTORS.durationText)
-            || document.querySelector(SELECTORS.progressDisplay)
-            || document.querySelector(SELECTORS.playbackRateButton);
+        const duration = document.querySelector(SELECTORS.durationText);
+        if (duration) return { host: duration, selector: SELECTORS.durationText };
+
+        const progressDisplay = document.querySelector(SELECTORS.progressDisplay);
+        if (progressDisplay) return { host: progressDisplay, selector: SELECTORS.progressDisplay };
+
+        const rateButton = document.querySelector(SELECTORS.playbackRateButton);
+        if (rateButton) return { host: rateButton, selector: SELECTORS.playbackRateButton };
+
+        return { host: null, selector: null };
     }
 
     function getEffectiveDurationHostType(hostElement) {
@@ -247,16 +272,23 @@
         if (!isLecturePage()) return;
 
         const video = getActiveVideoElement();
-        const host = getEffectiveDurationHost(video);
-        if (!video || !host) {
-            logStateOnce('badge-prereq-missing', {
-                hasVideo: Boolean(video),
-                hasHost: Boolean(host),
-                hostType: getEffectiveDurationHostType(host),
-                pathname: window.location.pathname
-            });
+        if (!video) {
+            logPhase('waiting-video', { pathname: window.location.pathname });
+            scheduleRetry('video-not-found');
+            return;
+        }
 
-            scheduleRetry('prereq-missing');
+        const hostResolution = getEffectiveDurationHost(video);
+        const host = hostResolution.host;
+
+        if (hostResolution.selector && hostResolution.selector !== lastWinningHostSelector) {
+            lastWinningHostSelector = hostResolution.selector;
+            logInfo('host-selector-winner', { selector: hostResolution.selector });
+        }
+
+        if (!host) {
+            logPhase('waiting-host', { pathname: window.location.pathname });
+            scheduleRetry('host-not-found');
             return;
         }
 
@@ -264,15 +296,12 @@
         const duration = Number(video.duration);
         const speed = Number(video.playbackRate) || 1;
 
-        logStateOnce('badge-inputs', {
-            hostType: getEffectiveDurationHostType(host),
-            duration,
-            speed,
-            isConnected: element.isConnected,
-            hostConnected: host.isConnected
-        });
-
         if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(speed) || speed <= 0) {
+            logPhase('waiting-metadata', {
+                hostType: getEffectiveDurationHostType(host),
+                duration,
+                speed
+            });
             const pendingText = '• at current speed: --:--';
             if (pendingText !== lastEffectiveDurationText) {
                 element.textContent = pendingText;
@@ -281,6 +310,12 @@
             }
             return;
         }
+
+        logPhase('active', {
+            hostType: getEffectiveDurationHostType(host),
+            duration: Math.round(duration),
+            speed
+        });
 
         const effectiveDuration = duration / speed;
         const pendingText = `• at current speed: ${formatDuration(effectiveDuration)}`;
@@ -300,12 +335,14 @@
         const existing = document.getElementById(IDS.effectiveDuration);
         if (existing) existing.remove();
         lastEffectiveDurationText = '';
+        lastWinningHostSelector = '';
+        lastPhase = '';
     }
 
     function attachVideoListenersIfNeeded() {
         const video = getActiveVideoElement();
         if (!video) {
-            logStateOnce('video-not-found', { selector: SELECTORS.videoCandidates });
+            logStateOnce('video-not-found', { selectors: SELECTORS.videoCandidates });
             scheduleRetry('video-not-found');
             return;
         }
@@ -333,6 +370,7 @@
         if (window.location.pathname !== lastPathname) {
             lastPathname = window.location.pathname;
             lastSeenVideoTitle = '';
+            lastWinningVideoSelector = '';
             removeEffectiveDuration();
             startRetryWindow();
             logInfo('route-changed', { pathname: lastPathname });
@@ -375,7 +413,6 @@
 
         retryTimerId = window.setTimeout(() => {
             retryTimerId = null;
-            logInfo('retry-refresh', { reason });
             refreshFeatures();
         }, RETRY_INTERVAL_MS);
     }
